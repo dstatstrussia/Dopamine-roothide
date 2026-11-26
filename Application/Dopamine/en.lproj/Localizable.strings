@@ -129,3 +129,9 @@
 "Status_Title_Select_Package_Managers" = "Select Package Manager(s)";
 "Select_Package_Managers_Install_Message" = "If you are unsure which one to select, select Sileo";
 "Continue" = "Continue";
+
+// Debug / Experimental
+"Section_Debug_Experimental" = "Debug / Experimental";
+"Settings_Extended_Debug_Logging" = "Extended Debug Logging";
+"Settings_Experimental_iOS27" = "Experimental iOS 27 Mode";
+"Hint_Debug_Experimental" = "Extended logging writes an NDJSON trace to Documents/DopamineDebug. Experimental mode only unlocks the UI on iOS 27.x to record the failure path — there is no public jailbreak exploit for iOS 27 yet, so an attempt is expected to fail. Use only on your own device.";

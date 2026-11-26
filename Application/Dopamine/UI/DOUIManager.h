@@ -17,6 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
     DOPreferenceManager *_preferenceManager;
     NSDictionary *_fallbackLocalizations;
     NSLock *_logLock;
+    NSFileHandle *_debugLogHandle;
+    NSURL *_debugLogFileURL;
+    NSDateFormatter *_debugLogTimestampFormatter;
+    NSDate *_lastDebugLogDate;
 }
 
 @property (nonatomic, readonly) NSString *bootlogoPath;
@@ -26,6 +30,12 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedInstance;
 
 - (BOOL)isDebug;
+- (BOOL)extendedDebugLoggingEnabled;
+- (BOOL)experimentalModeEnabled;
+- (BOOL)isExperimentalVersion;
+- (void)logEvent:(NSString *)event category:(NSString *)category payload:(NSDictionary *)payload;
+- (void)logEnvironmentSnapshot;
+- (NSURL *)debugLogFileURL;
 - (void)sendLog:(NSString*)log debug:(BOOL)debug update:(BOOL)update;
 - (void)sendLog:(NSString*)log debug:(BOOL)debug;
 - (void)completeJailbreak;

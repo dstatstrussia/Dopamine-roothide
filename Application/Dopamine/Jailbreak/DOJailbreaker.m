@@ -616,6 +616,18 @@ void *boomerang_server(struct boomerang_info *info)
     uname(&systemInfo);
     NSString *startLog = [NSString stringWithFormat:@"Starting Jailbreak (Model: %s, %@, Configuration: {removeJailbreak=%d, tweakInjection=%d, idownload=%d, appJIT=%d})", systemInfo.machine, NSProcessInfo.processInfo.operatingSystemVersionString, removeJailbreakEnabled, tweaksEnabled, idownloadEnabled, appJITEnabled];
     [[DOUIManager sharedInstance] sendLog:startLog debug:YES];
+    [[DOUIManager sharedInstance] logEnvironmentSnapshot];
+    [[DOUIManager sharedInstance] logEvent:@"jailbreak_started"
+                                   category:@"session"
+                                    payload:@{
+                                        @"model": @(systemInfo.machine),
+                                        @"os": NSProcessInfo.processInfo.operatingSystemVersionString,
+                                        @"removeJailbreak": @(removeJailbreakEnabled),
+                                        @"tweakInjection": @(tweaksEnabled),
+                                        @"iDownload": @(idownloadEnabled),
+                                        @"appJIT": @(appJITEnabled),
+                                        @"experimentalMode": @([[DOUIManager sharedInstance] experimentalModeEnabled])
+                                    }];
     
     *errOut = [self gatherSystemInformation];
     if (*errOut) return;
@@ -793,6 +805,9 @@ setenv("DYLD_INSERT_LIBRARIES", JBROOT_PATH("/basebin/systemhook.dylib"), 1);
     // Note: This causes the app to freeze in some instances due to launchd only having physrw_pte, we might want to only do it when neccessary
     // It's only neccessary when we don't immediately userspace reboot
     
+    [[DOUIManager sharedInstance] logEvent:@"jailbreak_finished"
+                                   category:@"session"
+                                    payload:@{@"success": @(*errOut == nil)}];
     printf("Done!\n");
 }
 

@@ -804,15 +804,39 @@ extern char **environ;
     //if (cpuFamily == CPUFAMILY_ARM_TYPHOON) return false; // A8X is unsupported for now (due to 4k page size)
     
     DOExploitManager *exploitManager = [DOExploitManager sharedManager];
-    if ([exploitManager availableExploitsForType:EXPLOIT_TYPE_KERNEL].count) {
-        if (![self isPACBypassRequired] || [exploitManager availableExploitsForType:EXPLOIT_TYPE_PAC].count) {
-            if (![self isPPLBypassRequired] || [exploitManager availableExploitsForType:EXPLOIT_TYPE_PPL].count) {
-                return true;
+    NSUInteger kernelExploits = [exploitManager availableExploitsForType:EXPLOIT_TYPE_KERNEL].count;
+    NSUInteger pacBypasses = [exploitManager availableExploitsForType:EXPLOIT_TYPE_PAC].count;
+    NSUInteger pplBypasses = [exploitManager availableExploitsForType:EXPLOIT_TYPE_PPL].count;
+
+    BOOL supported = NO;
+    if (kernelExploits) {
+        if (![self isPACBypassRequired] || pacBypasses) {
+            if (![self isPPLBypassRequired] || pplBypasses) {
+                supported = YES;
             }
         }
     }
-    
-    return false;
+
+    // Experimental mode only unlocks the UI on iOS 27.x so that the
+    // diagnostic log can capture the whole failure path. It does NOT
+    // provide an exploit chain: no public chain for iOS 27 exists.
+    DOUIManager *uiManager = [DOUIManager sharedInstance];
+    BOOL experimentalOverride = NO;
+    if (!supported && uiManager.experimentalModeEnabled && uiManager.isExperimentalVersion) {
+        supported = YES;
+        experimentalOverride = YES;
+    }
+    [uiManager logEvent:@"support_evaluated"
+               category:@"compat"
+                payload:@{
+                    @"supported": @(supported),
+                    @"experimentalOverride": @(experimentalOverride),
+                    @"kernelExploits": @(kernelExploits),
+                    @"pacBypasses": @(pacBypasses),
+                    @"pplBypasses": @(pplBypasses)
+                }];
+
+    return supported;
 }
 
 - (BOOL)deviceSupportsFaceID

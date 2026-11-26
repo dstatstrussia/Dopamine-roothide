@@ -16,7 +16,13 @@
     NSArray *components = [self componentsSeparatedByCharactersInSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]];
     
     components = [components filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF != ''"]];
-    assert(components.count <= 3);
+
+    // Update metadata can occasionally contain more than three numeric
+    // components (e.g. "3.0.13.1"). Only major/minor/patch take part in
+    // comparison, so drop any extras instead of crashing on an assert.
+    if (components.count > 3) {
+        components = [components subarrayWithRange:NSMakeRange(0, 3)];
+    }
     
     while (components.count < 3)
         components = [components arrayByAddingObject:@"0"];

@@ -7,10 +7,13 @@
 
 #import "DOUIManager.h"
 #import "DOEnvironmentManager.h"
+#import "DOExploitManager.h"
 #import "DOThemeManager.h"
 #import "DOTheme.h"
 #import "NSString+Version.h"
 #import <pthread.h>
+#import <sys/sysctl.h>
+#import <sys/utsname.h>
 
 @implementation DOUIManager
 
@@ -200,7 +203,123 @@
 - (BOOL)isDebug
 {
     NSNumber *debug = [_preferenceManager preferenceValueForKey:@"verboseLogsEnabled"];
-    return debug == nil ? NO : [debug boolValue];
+    BOOL verbose = debug == nil ? NO : [debug boolValue];
+    return verbose || [self extendedDebugLoggingEnabled];
+}
+
+- (BOOL)extendedDebugLoggingEnabled
+{
+    NSNumber *value = [_preferenceManager preferenceValueForKey:@"extendedDebugLoggingEnabled"];
+    return value == nil ? NO : value.boolValue;
+}
+
+- (BOOL)experimentalModeEnabled
+{
+    NSNumber *value = [_preferenceManager preferenceValueForKey:@"experimentalModeEnabled"];
+    return value == nil ? NO : value.boolValue;
+}
+
+- (BOOL)isExperimentalVersion
+{
+    return [NSProcessInfo processInfo].operatingSystemVersion.majorVersion >= 27;
+}
+
+- (NSURL *)debugLogFileURL
+{
+    return _debugLogFileURL;
+}
+
+- (NSDateFormatter *)debugLogTimestampFormatter
+{
+    if (!_debugLogTimestampFormatter) {
+        _debugLogTimestampFormatter = [[NSDateFormatter alloc] init];
+        _debugLogTimestampFormatter.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSSZ";
+        _debugLogTimestampFormatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        _debugLogTimestampFormatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    }
+    return _debugLogTimestampFormatter;
+}
+
+- (void)ensureDebugLogHandle
+{
+    if (_debugLogHandle) return;
+
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSURL *documents = [[fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+    if (!documents) return;
+
+    NSURL *directory = [documents URLByAppendingPathComponent:@"DopamineDebug" isDirectory:YES];
+    [fileManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil];
+
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateFormat = @"yyyyMMdd-HHmmss";
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    NSString *fileName = [NSString stringWithFormat:@"session-%@.ndjson", [formatter stringFromDate:[NSDate date]]];
+    NSURL *fileURL = [directory URLByAppendingPathComponent:fileName];
+    if (![fileManager createFileAtPath:fileURL.path contents:[NSData data] attributes:nil]) return;
+
+    _debugLogFileURL = fileURL;
+    _debugLogHandle = [NSFileHandle fileHandleForWritingToURL:fileURL error:nil];
+}
+
+- (void)logEvent:(NSString *)event category:(NSString *)category payload:(NSDictionary *)payload
+{
+    // Diagnostics must never change the jailbreak flow or crash the app.
+    if (![self extendedDebugLoggingEnabled] && ![self experimentalModeEnabled]) return;
+
+    @synchronized (self) {
+        @try {
+            [self ensureDebugLogHandle];
+            if (!_debugLogHandle) return;
+
+            NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+            entry[@"ts"] = [[self debugLogTimestampFormatter] stringFromDate:[NSDate date]];
+            entry[@"category"] = category ?: @"general";
+            entry[@"event"] = event ?: @"";
+            if (payload.count) entry[@"data"] = payload;
+
+            NSData *json = [NSJSONSerialization dataWithJSONObject:entry options:0 error:nil];
+            if (!json) return;
+            NSMutableData *line = json.mutableCopy;
+            [line appendBytes:"\n" length:1];
+            [_debugLogHandle writeData:line];
+        }
+        @catch (NSException *exception) {
+            // Intentionally ignored: logging is best-effort only.
+        }
+    }
+}
+
+- (void)logEnvironmentSnapshot
+{
+    DOEnvironmentManager *environment = [DOEnvironmentManager sharedManager];
+    DOExploitManager *exploits = [DOExploitManager sharedManager];
+
+    struct utsname systemInfo;
+    uname(&systemInfo);
+
+    cpu_subtype_t cpuFamily = 0;
+    size_t cpuFamilySize = sizeof(cpuFamily);
+    sysctlbyname("hw.cpufamily", &cpuFamily, &cpuFamilySize, NULL, 0);
+
+    NSMutableDictionary *data = [NSMutableDictionary dictionary];
+    data[@"osVersion"] = NSProcessInfo.processInfo.operatingSystemVersionString;
+    data[@"osMajor"] = @(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion);
+    data[@"machine"] = [NSString stringWithUTF8String:systemInfo.machine];
+    data[@"cpuFamily"] = @(cpuFamily);
+    data[@"isArm64e"] = @(environment.isArm64e);
+    data[@"isSPTM"] = @(environment.isSPTM);
+    data[@"isPACBypassRequired"] = @(environment.isPACBypassRequired);
+    data[@"isPPLBypassRequired"] = @(environment.isPPLBypassRequired);
+    data[@"isSupported"] = @(environment.isSupported);
+    data[@"isJailbroken"] = @(environment.isJailbroken);
+    data[@"kernelExploits"] = @([[exploits availableExploitsForType:EXPLOIT_TYPE_KERNEL] count]);
+    data[@"pacBypasses"] = @([[exploits availableExploitsForType:EXPLOIT_TYPE_PAC] count]);
+    data[@"pplBypasses"] = @([[exploits availableExploitsForType:EXPLOIT_TYPE_PPL] count]);
+    data[@"experimentalMode"] = @(self.experimentalModeEnabled);
+    data[@"extendedLogging"] = @(self.extendedDebugLoggingEnabled);
+
+    [self logEvent:@"environment_snapshot" category:@"session" payload:data];
 }
 
 - (BOOL)enableTweaks
@@ -217,6 +336,14 @@
     [_logLock lock];
 
     [self.logRecord addObject:log];
+
+    NSDate *now = [NSDate date];
+    NSMutableDictionary *logPayload = [@{@"debug": @(debug), @"update": @(update)} mutableCopy];
+    if (_lastDebugLogDate) {
+        logPayload[@"elapsedMs"] = @((NSInteger)([now timeIntervalSinceDate:_lastDebugLogDate] * 1000));
+    }
+    _lastDebugLogDate = now;
+    [self logEvent:log category:@"log" payload:logPayload];
 
     BOOL isDebug = self.logView.class == DODebugLogView.class;
     if (debug && !isDebug) {

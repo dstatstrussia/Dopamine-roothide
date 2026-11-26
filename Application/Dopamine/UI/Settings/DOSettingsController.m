@@ -364,6 +364,23 @@
             }
         }
         
+        PSSpecifier *debugGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
+        debugGroupSpecifier.name = DOLocalizedString(@"Section_Debug_Experimental");
+        [debugGroupSpecifier setProperty:DOLocalizedString(@"Hint_Debug_Experimental") forKey:@"footerText"];
+        [specifiers addObject:debugGroupSpecifier];
+
+        PSSpecifier *extendedDebugSpecifier = [PSSpecifier preferenceSpecifierNamed:DOLocalizedString(@"Settings_Extended_Debug_Logging") target:self set:defSetter get:defGetter detail:nil cell:PSSwitchCell edit:nil];
+        [extendedDebugSpecifier setProperty:@YES forKey:@"enabled"];
+        [extendedDebugSpecifier setProperty:@"extendedDebugLoggingEnabled" forKey:@"key"];
+        [extendedDebugSpecifier setProperty:@NO forKey:@"default"];
+        [specifiers addObject:extendedDebugSpecifier];
+
+        PSSpecifier *experimentalSpecifier = [PSSpecifier preferenceSpecifierNamed:DOLocalizedString(@"Settings_Experimental_iOS27") target:self set:defSetter get:defGetter detail:nil cell:PSSwitchCell edit:nil];
+        [experimentalSpecifier setProperty:@YES forKey:@"enabled"];
+        [experimentalSpecifier setProperty:@"experimentalModeEnabled" forKey:@"key"];
+        [experimentalSpecifier setProperty:@NO forKey:@"default"];
+        [specifiers addObject:experimentalSpecifier];
+
         PSSpecifier *themingGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
         themingGroupSpecifier.name = DOLocalizedString(@"Section_Customization");
         [specifiers addObject:themingGroupSpecifier];
